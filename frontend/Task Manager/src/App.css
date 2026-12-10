@@ -156,7 +156,6 @@ button {
   }
 }
 
-/* Центрируем экран входа и задаём фон страницы. */
 .auth-page {
   min-height: 100vh;
   display: grid;
@@ -166,7 +165,6 @@ button {
   text-align: left;
 }
 
-/* Карточка ограничивает ширину формы и отделяет её от фона. */
 .auth-card {
   width: min(100%, 440px);
   padding: 32px;
@@ -189,7 +187,6 @@ button {
   color: #777;
 }
 
-/* Располагаем поля одно под другим и даём им читаемые подписи. */
 .auth-form {
   display: grid;
   gap: 16px;

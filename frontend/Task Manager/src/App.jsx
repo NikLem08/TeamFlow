@@ -2,79 +2,63 @@ import { useState } from "react";
 import "./App.css";
 
 function App() {
-  // Выбираем, какую форму показать: вход или регистрацию.
   const [mode, setMode] = useState("login");
 
-  // Храним введённые значения формы, чтобы React мог ими управлять.
   const [form, setForm] = useState({ name: "", email: "", password: "" });
 
-  // Состояния для сообщения, ошибки и блокировки кнопки во время запроса.
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  // После входа здесь временно храним ответ сервера с пользователем и JWT-токеном.
   const [session, setSession] = useState(null);
 
-  // Обновляем только то поле, в котором пользователь печатает.
   function handleChange(event) {
     const { name, value } = event.target;
     setForm((currentForm) => ({ ...currentForm, [name]: value }));
   }
 
-  // Отправляем форму в Express при нажатии кнопки.
   async function handleSubmit(event) {
     event.preventDefault();
     setMessage("");
     setError("");
     setIsLoading(true);
 
-    // Выбираем backend-маршрут по режиму формы.
     const endpoint =
       mode === "register" ? "/api/auth/register" : "/api/auth/login";
 
-    // При входе имя не нужно, поэтому не отправляем его серверу.
     const payload =
       mode === "register"
         ? form
         : { email: form.email, password: form.password };
 
     try {
-      // Vite-прокси перенаправит этот запрос с frontend на Express-порт 3000.
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
 
-      // Преобразуем JSON-ответ сервера в объект JavaScript.
       const data = await response.json();
 
-      // Сервер возвращает ошибку, например если email уже зарегистрирован.
       if (!response.ok) {
         throw new Error(data.error || "Pyyntö epäonnistui.");
       }
 
       if (mode === "register") {
-        // После регистрации предлагаем войти с только что созданной учётной записью.
         setMode("login");
         setForm((currentForm) => ({ ...currentForm, name: "", password: "" }));
         setMessage(data.message || "Käyttäjätili luotiin. Kirjaudu sisään.");
       } else {
-        // Сохраняем токен в памяти React, не записывая его в localStorage.
         setSession(data);
         setMessage(`Tervetuloa, ${data.user.name}!`);
       }
     } catch (requestError) {
-      // Показываем сообщение backend или понятное сообщение при сетевой ошибке.
       setError(requestError.message || "Palvelimeen ei saada yhteyttä.");
     } finally {
-      // Разблокируем кнопку и при успехе, и при ошибке.
       setIsLoading(false);
     }
   }
 
-  // Для этого первого шага показываем простое подтверждение входа.
   if (session) {
     return (
       <main className="auth-page">
@@ -166,7 +150,6 @@ function App() {
           <button
             type="button"
             onClick={() => {
-              // Vaihdamme lomaketta ja tyhjennämme aiemman ilmoituksen.
               setMode(mode === "register" ? "login" : "register");
               setMessage("");
               setError("");
