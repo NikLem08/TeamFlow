@@ -1,165 +1,225 @@
 import { useState } from "react";
+import AuthForm from "./components/AuthForm";
+import ProjectPanel from "./components/ProjectPanel";
+import TaskPanel from "./components/TaskPanel";
+import { loginUser, registerUser } from "./api/auth";
+import { createProject, getProjects } from "./api/projects";
+import { createTask, deleteTask, getTasks, updateTask } from "./api/tasks";
 import "./App.css";
 
 function App() {
-  const [mode, setMode] = useState("login");
-
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
-
-  const [message, setMessage] = useState("");
+  const [session, setSession] = useState(null);
+  const [projects, setProjects] = useState([]);
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [tasks, setTasks] = useState([]);
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const [session, setSession] = useState(null);
-
-  function handleChange(event) {
-    const { name, value } = event.target;
-    setForm((currentForm) => ({ ...currentForm, [name]: value }));
+  async function loadTasks(token, projectId) {
+    const data = await getTasks(token, projectId);
+    setTasks(data.tasks);
   }
 
-  async function handleSubmit(event) {
-    event.preventDefault();
-    setMessage("");
+  async function loadProjects(token) {
+    const data = await getProjects(token);
+    setProjects(data.projects);
+
+    if (data.projects.length > 0) {
+      const firstId = String(data.projects[0].id);
+      setSelectedProjectId(firstId);
+      await loadTasks(token, firstId);
+    } else {
+      setSelectedProjectId("");
+      setTasks([]);
+    }
+  }
+
+  async function handleAuthSubmit(mode, form) {
     setError("");
+    setMessage("");
     setIsLoading(true);
 
-    const endpoint =
-      mode === "register" ? "/api/auth/register" : "/api/auth/login";
-
-    const payload =
-      mode === "register"
-        ? form
-        : { email: form.email, password: form.password };
-
     try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+      if (mode === "register") {
+        const data = await registerUser(form);
+        setMessage(data.message);
+        return data;
+      }
+
+      const data = await loginUser({
+        email: form.email,
+        password: form.password,
       });
 
-      const data = await response.json();
+      setSession(data);
 
-      if (!response.ok) {
-        throw new Error(data.error || "Pyyntö epäonnistui.");
+      try {
+        await loadProjects(data.token);
+      } catch (loadError) {
+        setError(loadError.message);
       }
 
-      if (mode === "register") {
-        setMode("login");
-        setForm((currentForm) => ({ ...currentForm, name: "", password: "" }));
-        setMessage(data.message || "Käyttäjätili luotiin. Kirjaudu sisään.");
-      } else {
-        setSession(data);
-        setMessage(`Tervetuloa, ${data.user.name}!`);
-      }
+      return data;
     } catch (requestError) {
-      setError(requestError.message || "Palvelimeen ei saada yhteyttä.");
+      setError(requestError.message);
+      return null;
     } finally {
       setIsLoading(false);
     }
   }
 
-  if (session) {
+  async function handleCreateProject(form) {
+    setError("");
+
+    try {
+      const data = await createProject(session.token, form);
+      const project = data.project;
+
+      setProjects((current) => [project, ...current]);
+      setSelectedProjectId(String(project.id));
+      await loadTasks(session.token, project.id);
+      return true;
+    } catch (requestError) {
+      setError(requestError.message);
+      return false;
+    }
+  }
+
+  async function handleSelectProject(event) {
+    const projectId = event.target.value;
+    setSelectedProjectId(projectId);
+    setError("");
+
+    try {
+      await loadTasks(session.token, projectId);
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+
+  async function handleCreateTask(task) {
+    setError("");
+
+    try {
+      await createTask(session.token, selectedProjectId, task);
+      await loadTasks(session.token, selectedProjectId);
+      return true;
+    } catch (requestError) {
+      setError(requestError.message);
+      return false;
+    }
+  }
+
+  async function handleUpdateTask(taskId, changes) {
+    setError("");
+
+    try {
+      await updateTask(session.token, taskId, changes);
+      await loadTasks(session.token, selectedProjectId);
+      return true;
+    } catch (requestError) {
+      setError(requestError.message);
+      return false;
+    }
+  }
+
+  async function handleDeleteTask(taskId) {
+    if (!window.confirm("Haluatko varmasti poistaa tehtävän?")) return;
+
+    setError("");
+
+    try {
+      await deleteTask(session.token, taskId);
+      setTasks((current) => current.filter((task) => task.id !== taskId));
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+
+  function handleLogout() {
+    setSession(null);
+    setProjects([]);
+    setSelectedProjectId("");
+    setTasks([]);
+    setError("");
+    setMessage("");
+  }
+
+  if (!session) {
     return (
-      <main className="auth-page">
-        <section className="auth-card" aria-live="polite">
-          <h1>TeamFlow</h1>
-          <h2>Olet kirjautunut sisään</h2>
-          <p>{message}</p>
-          <p>{session.user.email}</p>
-          <button className="auth-submit" onClick={() => setSession(null)}>
-            Kirjaudu ulos
-          </button>
-        </section>
-      </main>
+      <AuthForm
+        onSubmit={handleAuthSubmit}
+        error={error}
+        message={message}
+        isLoading={isLoading}
+      />
     );
   }
 
+  const inProgressCount = tasks.filter(
+    (task) => task.status === "in_progress",
+  ).length;
+  const completedCount = tasks.filter((task) => task.status === "done").length;
+
   return (
-    <main className="auth-page">
-      <section className="auth-card">
+    <div className="app">
+      <aside className="sidebar">
         <h1>TeamFlow</h1>
-        <h2>{mode === "register" ? "Luo käyttäjätili" : "Kirjaudu sisään"}</h2>
-        <p className="auth-intro">
-          {mode === "register"
-            ? "Luo tili ja aloita projektien tehtävien hallinta."
-            : "Kirjaudu sisään jatkaaksesi."}
-        </p>
+        <button type="button" onClick={handleLogout}>
+          Kirjaudu ulos
+        </button>
+      </aside>
 
-        <form className="auth-form" onSubmit={handleSubmit}>
-          {mode === "register" && (
-            <label>
-              Nimi
-              <input
-                name="name"
-                value={form.name}
-                onChange={handleChange}
-                autoComplete="name"
-                required
-              />
-            </label>
-          )}
+      <main className="main">
+        <header className="header">
+          <div>
+            <h2>Tervetuloa, {session.user.name}!</h2>
+            <p>Hallitse projektejasi ja tehtäviäsi.</p>
+          </div>
+        </header>
 
-          <label>
-            Sähköposti
-            <input
-              name="email"
-              type="email"
-              value={form.email}
-              onChange={handleChange}
-              autoComplete="email"
-              required
+        {error && (
+          <p className="auth-error" role="alert">
+            {error}
+          </p>
+        )}
+
+        <ProjectPanel
+          projects={projects}
+          selectedProjectId={selectedProjectId}
+          onSelect={handleSelectProject}
+          onCreate={handleCreateProject}
+        />
+
+        {selectedProjectId && (
+          <>
+            <section className="stats">
+              <div className="stat-card">
+                <h3>Tehtäviä yhteensä</h3>
+                <p>{tasks.length}</p>
+              </div>
+              <div className="stat-card">
+                <h3>Työn alla</h3>
+                <p>{inProgressCount}</p>
+              </div>
+              <div className="stat-card">
+                <h3>Valmiit</h3>
+                <p>{completedCount}</p>
+              </div>
+            </section>
+
+            <TaskPanel
+              tasks={tasks}
+              selectedProjectId={selectedProjectId}
+              onCreate={handleCreateTask}
+              onUpdate={handleUpdateTask}
+              onDelete={handleDeleteTask}
             />
-          </label>
-
-          <label>
-            Salasana
-            <input
-              name="password"
-              type="password"
-              value={form.password}
-              onChange={handleChange}
-              autoComplete={
-                mode === "register" ? "new-password" : "current-password"
-              }
-              minLength={8}
-              required
-            />
-          </label>
-
-          {message && <p className="auth-message">{message}</p>}
-          {error && (
-            <p className="auth-error" role="alert">
-              {error}
-            </p>
-          )}
-
-          <button className="auth-submit" type="submit" disabled={isLoading}>
-            {isLoading
-              ? "Hetki..."
-              : mode === "register"
-                ? "Luo käyttäjätili"
-                : "Kirjaudu sisään"}
-          </button>
-        </form>
-
-        <p className="auth-switch">
-          {mode === "register"
-            ? "Onko sinulla jo tili?"
-            : "Eikö sinulla ole tiliä?"}{" "}
-          <button
-            type="button"
-            onClick={() => {
-              setMode(mode === "register" ? "login" : "register");
-              setMessage("");
-              setError("");
-            }}
-          >
-            {mode === "register" ? "Kirjaudu sisään" : "Rekisteröidy"}
-          </button>
-        </p>
-      </section>
-    </main>
+          </>
+        )}
+      </main>
+    </div>
   );
 }
 
